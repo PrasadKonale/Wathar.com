@@ -1,110 +1,156 @@
-'use client';
+"use client";
 
-import { useState, useEffect } from 'react';
-import type { User } from '@supabase/supabase-js';
-import {
-  sendEmailOtp,
-  verifyEmailOtp,
-  getOtpSessionUser,
-  signOutOtp,
-} from '@/lib/otpAuth';
+import { useEffect, useState } from "react";
+import { supabase } from "@/lib/supabase";
+import { sendEmailOtp, verifyEmailOtp, signOutUser } from "@/lib/otpAuth";
 
 export default function OtpAuthBox() {
-  const [email, setEmail] = useState('');
-  const [otp, setOtp] = useState('');
-  const [step, setStep] = useState<'email' | 'otp'>('email');
+  const [email, setEmail] = useState("");
+  const [otp, setOtp] = useState("");
+  const [step, setStep] = useState<"email" | "otp">("email");
+  const [userEmail, setUserEmail] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState('');
-  const [user, setUser] = useState<User | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    getOtpSessionUser().then(({ user }) => setUser(user));
+    supabase.auth.getUser().then(({ data }) => {
+      setUserEmail(data.user?.email ?? null);
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        setUserEmail(session?.user?.email ?? null);
+      }
+    );
+
+    return () => {
+      listener.subscription.unsubscribe();
+    };
   }, []);
 
-  const handleSend = async (e: React.FormEvent) => {
+  async function handleSendOtp(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
-    setMessage('');
-    const { error } = await sendEmailOtp(email);
-    setLoading(false);
-    if (error) return setMessage(error.message);
-    setStep('otp');
-    setMessage('6-digit OTP sent.');
-  };
+    setError(null);
+    setMessage(null);
+    try {
+      await sendEmailOtp(email);
+      setStep("otp");
+      setMessage(`We sent a 6-digit code to ${email.trim()}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to send code.");
+    } finally {
+      setLoading(false);
+    }
+  }
 
-  const handleVerify = async (e: React.FormEvent) => {
+  async function handleVerifyOtp(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
-    setMessage('');
-    const { data, error } = await verifyEmailOtp(email, otp);
-    setLoading(false);
-    if (error) return setMessage(error.message);
-    setUser(data.user);
-  };
+    setError(null);
+    setMessage(null);
+    try {
+      await verifyEmailOtp(email, otp);
+      setOtp("");
+      setStep("email");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invalid or expired code.");
+    } finally {
+      setLoading(false);
+    }
+  }
 
-  const handleLogout = async () => {
-    await signOutOtp();
-    setUser(null);
-    setStep('email');
-    setOtp('');
-    setMessage('');
-  };
+  async function handleSignOut() {
+    setLoading(true);
+    setError(null);
+    try {
+      await signOutUser();
+      setUserEmail(null);
+      setEmail("");
+      setOtp("");
+      setStep("email");
+      setMessage(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to sign out.");
+    } finally {
+      setLoading(false);
+    }
+  }
 
-  if (user) {
+  if (userEmail) {
     return (
-      <div className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-900 p-6 text-center text-white">
-        <p className="text-sm text-zinc-400">{user.email}</p>
+      <div className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-900/90 p-6 text-center shadow-lg">
+        <p className="mb-4 text-sm text-zinc-300">{userEmail}</p>
         <button
-          onClick={handleLogout}
-          className="mt-4 w-full rounded-xl bg-red-600 py-3 font-medium hover:bg-red-500"
+          onClick={handleSignOut}
+          disabled={loading}
+          className="w-full rounded-lg bg-red-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-red-500 disabled:opacity-60"
         >
-          Sign Out
+          {loading ? "Signing out..." : "Sign Out"}
         </button>
+        {error && <p className="mt-3 text-xs text-red-400">{error}</p>}
       </div>
     );
   }
 
   return (
-    <div className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-900 p-6 text-white">
-      {step === 'email' ? (
-        <form onSubmit={handleSend} className="space-y-4">
+    <div className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-900/90 p-6 shadow-lg">
+      {step === "email" ? (
+        <form onSubmit={handleSendOtp} className="space-y-4">
           <input
             type="email"
             required
             placeholder="you@example.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-3 outline-none focus:border-blue-500"
+            className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder-zinc-500 focus:border-blue-500 focus:outline-none"
           />
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-xl bg-blue-600 py-3 font-medium hover:bg-blue-500 disabled:opacity-50"
+            className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-blue-500 disabled:opacity-60"
           >
-            {loading ? 'Sending...' : 'Send OTP'}
+            {loading ? "Sending..." : "Send OTP"}
           </button>
         </form>
       ) : (
-        <form onSubmit={handleVerify} className="space-y-4">
+        <form onSubmit={handleVerifyOtp} className="space-y-4">
           <input
             type="text"
-            required
+            inputMode="numeric"
+            autoComplete="one-time-code"
             maxLength={6}
-            placeholder="6-digit OTP"
+            required
+            placeholder="Enter 6-digit code"
             value={otp}
-            onChange={(e) => setOtp(e.target.value)}
-            className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-3 text-center tracking-widest outline-none focus:border-blue-500"
+            onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
+            className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3.5 py-2.5 text-center font-mono text-lg tracking-[0.4em] text-zinc-100 placeholder-zinc-500 focus:border-blue-500 focus:outline-none"
           />
           <button
             type="submit"
-            disabled={loading}
-            className="w-full rounded-xl bg-green-600 py-3 font-medium hover:bg-green-500 disabled:opacity-50"
+            disabled={loading || otp.length !== 6}
+            className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-blue-500 disabled:opacity-60"
           >
-            {loading ? 'Verifying...' : 'Verify OTP'}
+            {loading ? "Verifying..." : "Verify Code"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setStep("email");
+              setOtp("");
+              setError(null);
+              setMessage(null);
+            }}
+            className="w-full text-xs text-zinc-400 hover:text-zinc-200"
+          >
+            Use a different email
           </button>
         </form>
       )}
-      {message && <p className="mt-3 text-center text-sm text-amber-400">{message}</p>}
+
+      {message && <p className="mt-3 text-center text-xs text-emerald-400">{message}</p>}
+      {error && <p className="mt-3 text-center text-xs text-red-400">{error}</p>}
     </div>
   );
 }

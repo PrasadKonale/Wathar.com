@@ -1,25 +1,26 @@
-import { supabase } from './supabase';
+import { supabase } from "./supabase";
 
 export async function sendEmailOtp(email: string) {
-  return supabase.auth.signInWithOtp({
-    email: email.trim().toLowerCase(),
-    options: { shouldCreateUser: true },
+  const { error } = await supabase.auth.signInWithOtp({
+    email: email.trim(),
+    options: {
+      shouldCreateUser: true,
+    },
   });
+  if (error) throw error;
 }
 
 export async function verifyEmailOtp(email: string, token: string) {
-  return supabase.auth.verifyOtp({
-    email: email.trim().toLowerCase(),
+  const { data, error } = await supabase.auth.verifyOtp({
+    email: email.trim(),
     token: token.trim(),
-    type: 'email',
+    type: "email",
   });
+  if (error) throw error;
+  return data;
 }
 
-export async function getOtpSessionUser() {
-  const { data, error } = await supabase.auth.getUser();
-  return { user: data.user ?? null, error };
-}
-
-export async function signOutOtp() {
-  return supabase.auth.signOut();
+export async function signOutUser() {
+  const { error } = await supabase.auth.signOut();
+  if (error) throw error;
 }
